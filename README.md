@@ -87,9 +87,22 @@ MCSM_ALLOW_WRITE=1                     # 写操作开关：0=只读（默认）�
 # 端点：http://127.0.0.1:8000/mcp （streamable-http）
 ```
 
-## 客户端接入示例（stdio）
+**Docker（长期运行 / 多宿主共用，推荐）：**
 
-Claude Desktop 的 `claude_desktop_config.json`：
+```bash
+docker build -t mcp/mcs-manager .
+docker run -d --name mcp-mcs-manager --restart always \
+  -p 127.0.0.1:8101:8101 \
+  -e MCSM_BASE_URL=http://<面板地址>:23333 \
+  -e MCSM_API_KEY=你的面板 API Key \
+  -e MCSM_ALLOW_WRITE=1 \
+  mcp/mcs-manager
+# 端点：http://127.0.0.1:8101/mcp （streamable-http）
+```
+
+## 客户端接入示例
+
+**stdio** —— Claude Desktop 的 `claude_desktop_config.json`：
 
 ```json
 {
@@ -108,6 +121,22 @@ Claude Desktop 的 `claude_desktop_config.json`：
 ```
 
 调试：`npx @modelcontextprotocol/inspector` 中选择 stdio 并填上述 command/args。
+
+**streamable_http** —— AstrBot / MaiBot 这类常驻宿主只填一条 url：
+
+```json
+{
+  "mcs-manager": {
+    "transport": "streamable_http",
+    "url": "http://mcp-mcs-manager:8101/mcp",
+    "headers": {},
+    "timeout": 15,
+    "active": true
+  }
+}
+```
+
+（AstrBot 写进 `data/mcp_server.json` 的 `mcpServers`；MaiBot 写进 `bot_config.toml` 的 `[[mcp.servers]]`，字段名为 `transport` / `url` / `headers`。）
 
 ## 完整环境变量
 
