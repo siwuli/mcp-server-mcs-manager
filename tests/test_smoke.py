@@ -106,6 +106,30 @@ async def scenario_fake_panel() -> None:
             print("[OK] 假面板场景通过")
 
 
+async def scenario_expose_subset() -> None:
+    """MCSM_EXPOSE_TOOLS：只注册白名单内的工具。"""
+    wanted = {"mcs_list_instances", "mcs_get_config"}
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "mcsm_mcp"],
+        env={"MCSM_EXPOSE_TOOLS": ",".join(sorted(wanted))},
+    )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            listed = await session.list_tools()
+            names = {t.name for t in listed.tools}
+            print(f"[expose] 实际注册工具: {sorted(names)}")
+            assert names == wanted, f"白名单未生效: {sorted(names)}"
+
+            res_cfg = await session.call_tool("mcs_get_config", {})
+            cfg_text = res_cfg.content[0].text if res_cfg.content else ""
+            assert "expose_tools" in cfg_text, f"配置应回显白名单: {cfg_text}"
+
+            print("[OK] 白名单场景通过")
+
+
 if __name__ == "__main__":
     asyncio.run(main())
     asyncio.run(scenario_fake_panel())
+    asyncio.run(scenario_expose_subset())

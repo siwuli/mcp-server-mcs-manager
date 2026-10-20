@@ -150,7 +150,33 @@ mcp = MCPServer(
 )
 
 
-@mcp.tool()
+# --- 工具暴露白名单 -------------------------------------------------------
+# MCSM_EXPOSE_TOOLS：逗号分隔的工具名。留空 = 全部注册。
+# 用途：同一个镜像跑多个容器，按宿主（AstrBot / MaiBot / DSH）只暴露需要的工具，
+# 缩短对端提示词里的延迟工具清单（deferred tools）。
+def _expose_allowlist() -> Optional[set[str]]:
+    raw = os.environ.get("MCSM_EXPOSE_TOOLS", "").strip()
+    if not raw:
+        return None
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+EXPOSE_TOOLS = _expose_allowlist()
+
+
+def tool(name: str):
+    """按 MCSM_EXPOSE_TOOLS 白名单注册工具；未设置时注册全部。"""
+
+    def decorator(fn):
+        if EXPOSE_TOOLS is None or name in EXPOSE_TOOLS:
+            return mcp.tool(name=name)(fn)
+        logger.info("工具 %s 不在 MCSM_EXPOSE_TOOLS 内，跳过注册", name)
+        return fn
+
+    return decorator
+
+
+@tool("mcs_list_instances")
 async def mcs_list_instances() -> dict[str, Any]:
     """列出 MCSManager 面板上的所有 Minecraft 服务器实例，包括名称、运行状态、在线玩家数、端口。用于回答「有哪些服务器」「服务器列表」「各服务器现在什么状态」等问题。返回结构化列表 JSON。
     """
@@ -183,7 +209,7 @@ async def mcs_list_instances() -> dict[str, Any]:
     return {"ok": True, "total": len(rows), "running": running, "instances": rows}
 
 
-@mcp.tool()
+@tool("mcs_instance_status")
 async def mcs_instance_status(instance_name: str) -> dict[str, Any]:
     """查询指定 Minecraft 服务器实例的运行状态与详情，包括运行状态、在线玩家数、端口、启动命令。用于回答「XX服务器状态怎么样」「XX服在线多少人」「XX服开没开」等问题。
 
@@ -275,7 +301,7 @@ async def _operation(instance_name: str, op: str) -> dict[str, Any]:
     }
 
 
-@mcp.tool()
+@tool("mcs_start_instance")
 async def mcs_start_instance(instance_name: str) -> dict[str, Any]:
     """启动指定的 Minecraft 服务器实例。启动在 MCS 后台异步执行，指令下发后立即返回；如需确认启动完成，可随后调用 mcs_wait_for_status(instance_name, "running")。用于「启动XX服务器」「把XX服开起来」等请求。
 
@@ -285,7 +311,7 @@ async def mcs_start_instance(instance_name: str) -> dict[str, Any]:
     return await _operation(instance_name, "start")
 
 
-@mcp.tool()
+@tool("mcs_stop_instance")
 async def mcs_stop_instance(instance_name: str) -> dict[str, Any]:
     """正常停止指定的 Minecraft 服务器实例（向服务端发送停止指令，可安全存档）。停止为后台异步执行；如需确认完成，可随后调用 mcs_wait_for_status(instance_name, "stopped")。用于「关掉XX服」「把XX服务器停下来」等请求。
 
@@ -295,7 +321,7 @@ async def mcs_stop_instance(instance_name: str) -> dict[str, Any]:
     return await _operation(instance_name, "stop")
 
 
-@mcp.tool()
+@tool("mcs_restart_instance")
 async def mcs_restart_instance(instance_name: str) -> dict[str, Any]:
     """重启指定的 Minecraft 服务器实例。重启为后台异步执行；如需确认完成，可随后调用 mcs_wait_for_status(instance_name, "running")。用于「重启一下XX服」「XX服务器卡了，重启一下」等请求。
 
@@ -305,7 +331,7 @@ async def mcs_restart_instance(instance_name: str) -> dict[str, Any]:
     return await _operation(instance_name, "restart")
 
 
-@mcp.tool()
+@tool("mcs_kill_instance")
 async def mcs_kill_instance(instance_name: str) -> dict[str, Any]:
     """强制停止指定的 Minecraft 服务器实例（直接杀进程，可能丢失未保存数据，仅建议在正常停止无效时使用）。用于「强制关掉XX服」「XX服卡死了，强停一下」等请求。
 
@@ -315,7 +341,7 @@ async def mcs_kill_instance(instance_name: str) -> dict[str, Any]:
     return await _operation(instance_name, "kill")
 
 
-@mcp.tool()
+@tool("mcs_exec_command")
 async def mcs_exec_command(instance_name: str, command: str) -> dict[str, Any]:
     """向指定的 Minecraft 服务器实例发送控制台指令，如 say 发送公告、list 查看在线玩家、op 设置管理员、whitelist 管理白名单、give 发放物品、tp 传送、kick/ban 管理玩家、time/weather/gamemode/difficulty 等。指令在服务端控制台执行。用于「给XX服发个公告」「在XX服执行 op Steve」「把某人加进XX服白名单」「XX服有多少人在线」等请求。
 
@@ -364,7 +390,7 @@ async def mcs_exec_command(instance_name: str, command: str) -> dict[str, Any]:
     }
 
 
-@mcp.tool()
+@tool("mcs_wait_for_status")
 async def mcs_wait_for_status(
     instance_name: str, target_status: str, timeout_seconds: int = 300
 ) -> dict[str, Any]:
@@ -433,7 +459,7 @@ async def mcs_wait_for_status(
     }
 
 
-@mcp.tool()
+@tool("mcs_get_config")
 async def mcs_get_config() -> dict[str, Any]:
     """查看当前 MCP Server 生效的配置：面板地址、读写开关、指令白/黑名单、传输方式等（API Key 与密码已脱敏为 ***）。用于确认 Server 当前配置状态，或修改 .env 后核对是否生效。
 
@@ -444,10 +470,11 @@ async def mcs_get_config() -> dict[str, Any]:
     cfg["env_file_exists"] = bool(settings.env_file) and os.path.isfile(
         settings.env_file
     )
+    cfg["expose_tools"] = sorted(EXPOSE_TOOLS) if EXPOSE_TOOLS else "全部"
     return {"ok": True, "config": cfg}
 
 
-@mcp.tool()
+@tool("mcs_reload_config")
 async def mcs_reload_config(env_file: str = "") -> dict[str, Any]:
     """重新加载配置（.env 文件或环境变量），不需要重启 Server 即可生效。修改 .env 后调用本工具立即热更新；也可传 env_file 切换到另一个配置文件。
 

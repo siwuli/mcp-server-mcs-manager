@@ -153,6 +153,28 @@ docker run -d --name mcp-mcs-manager --restart always \
 | `MCSM_TRANSPORT` | `stdio` 或 `http` | `stdio` |
 | `MCSM_HOST` / `MCSM_PORT` | http 监听地址/端口 | `127.0.0.1` / `8000` |
 | `MCSM_ENV_FILE` | 指定 .env 文件路径（可选） | `.env` |
+| `MCSM_EXPOSE_TOOLS` | 只注册白名单内的工具（逗号分隔；空=全部）。用于不同宿主挂同一镜像时各自只暴露需要的工具 | 空（全部） |
+
+### 按宿主收窄工具面（`MCSM_EXPOSE_TOOLS`）
+
+MCP 客户端会把**所有**工具及其描述拼进提示词（MaiBot 是延迟工具清单，AstrBot 是完整工具表），
+工具越多越占 token、越容易选错。同一个镜像可以起多个容器，按宿主只暴露需要的工具：
+
+```yaml
+services:
+  mcs-manager:            # AstrBot：全量
+    image: mcp/mcs-manager:latest
+    ports: ["127.0.0.1:8101:8101"]
+  mcs-manager-chat:       # MaiBot：只给查询与启停
+    image: mcp/mcs-manager:latest
+    environment:
+      MCSM_EXPOSE_TOOLS: "mcs_list_instances,mcs_instance_status,mcs_start_instance,mcs_stop_instance"
+    ports: ["127.0.0.1:8103:8103"]
+    command: ["--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8103"]
+```
+
+注意：白名单在**进程启动时**读取（注册期生效），只能通过容器环境变量给，改 `.env` 文件无效；
+当前生效的白名单可以用 `mcs_get_config` 回显确认。
 
 ## 测试
 
